@@ -35,6 +35,9 @@ type ConsultationForm = {
   preferredTime: string;
 };
 
+type ConsultationField = "name" | "age" | "grade" | "location" | "phone" | "email";
+type ConsultationErrors = Partial<Record<ConsultationField, string>>;
+
 const initialForm: ConsultationForm = {
   name: "",
   age: "",
@@ -60,6 +63,7 @@ const getNormalizedPhone = (phone: string) => {
 const BookConsultation = () => {
   const [form, setForm] = useState<ConsultationForm>(initialForm);
   const [message, setMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<ConsultationErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const whatsappText = useMemo(
@@ -86,40 +90,50 @@ const BookConsultation = () => {
     (field: keyof ConsultationForm) =>
     (event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
       setForm((current) => ({ ...current, [field]: event.target.value }));
+      setFieldErrors((current) => ({ ...current, [field]: undefined }));
       setMessage("");
     };
 
   const validateForm = () => {
-    if (!form.name.trim()) return "Please enter your name.";
-    if (!form.age.trim()) return "Please enter the student's age.";
-    if (!form.grade.trim()) return "Please enter grade or class.";
-    if (!form.location.trim()) return "Please enter your location.";
+    let error: { field: ConsultationField; message: string } | undefined;
+    if (!form.name.trim()) error = { field: "name", message: "Please enter your name." };
+    else if (!form.age.trim()) error = { field: "age", message: "Please enter the student's age." };
+    else if (!form.grade.trim()) error = { field: "grade", message: "Please enter grade or class." };
+    else if (!form.location.trim()) error = { field: "location", message: "Please enter your location." };
 
     const age = Number(form.age);
-    if (!Number.isInteger(age) || age < 5 || age > 80) {
-      return "Please enter a valid age.";
+    if (!error && (!Number.isInteger(age) || age < 5 || age > 80)) {
+      error = { field: "age", message: "Please enter a valid age." };
     }
 
     const phone = getNormalizedPhone(form.phone);
-    if (!/^[6-9]\d{9}$/.test(phone)) {
-      return "Please enter a valid 10-digit phone number.";
+    if (!error && !/^[6-9]\d{9}$/.test(phone)) {
+      error = { field: "phone", message: "Please enter a valid 10-digit phone number." };
     }
 
     const email = form.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      return "Please enter a valid email address.";
+    if (!error && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      error = { field: "email", message: "Please enter a valid email address." };
     }
 
-    return "";
+    if (error) {
+      const invalidField = error.field;
+      setFieldErrors({ [invalidField]: error.message });
+      setMessage("");
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById(`consultation-${invalidField}`);
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+        field?.focus({ preventScroll: true });
+      });
+      return false;
+    }
+
+    setFieldErrors({});
+    return true;
   };
 
   const sendWhatsAppRequest = () => {
-    const validationError = validateForm();
-
-    if (validationError) {
-      setMessage(validationError);
-      return;
-    }
+    if (!validateForm()) return;
 
     window.location.href = `${WHATSAPP_URL}?text=${whatsappText}`;
   };
@@ -128,12 +142,7 @@ const BookConsultation = () => {
     event.preventDefault();
     setMessage("");
 
-    const validationError = validateForm();
-
-    if (validationError) {
-      setMessage(validationError);
-      return;
-    }
+    if (!validateForm()) return;
 
     setIsSubmitting(true);
     const normalizedPhone = getNormalizedPhone(form.phone);
@@ -191,7 +200,7 @@ const BookConsultation = () => {
 
       <main className="px-4 pb-12 pt-44 md:pb-16 md:pt-48">
         <div className="container mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.08fr_0.92fr]">
-          <section className="career-card rounded-2xl p-5 md:p-8">
+          <section className="career-card relative -left-1 rounded-2xl p-5 md:left-0 md:p-8">
             <p className="career-eyebrow">Book Free Consultation</p>
             <h1 className="career-heading mt-3 font-heading text-3xl font-bold sm:text-5xl">
               Tell us what you want to plan.
@@ -202,14 +211,38 @@ const BookConsultation = () => {
               abroad guidance.
             </p>
 
-            <form onSubmit={submitRequest} className="mt-7">
+            <form onSubmit={submitRequest} noValidate className="mt-7">
               <div className="grid gap-4 md:grid-cols-2">
-                <input className={fieldClass} placeholder="Name" required value={form.name} onChange={updateField("name")} />
-                <input className={fieldClass} placeholder="Age" type="number" min="5" max="80" required value={form.age} onChange={updateField("age")} />
-                <input className={fieldClass} placeholder="Grade/Class" required value={form.grade} onChange={updateField("grade")} />
-                <input className={fieldClass} placeholder="Location" required value={form.location} onChange={updateField("location")} />
-                <input className={fieldClass} placeholder="10-digit Phone Number" type="tel" inputMode="tel" autoComplete="tel" required value={form.phone} onChange={updateField("phone")} />
-                <input className={fieldClass} placeholder="Email" type="email" autoComplete="email" required value={form.email} onChange={updateField("email")} />
+                {([
+                  { name: "name", placeholder: "Name", value: form.name },
+                  { name: "age", placeholder: "Age", value: form.age, type: "number", min: "5", max: "80" },
+                  { name: "grade", placeholder: "Grade/Class", value: form.grade },
+                  { name: "location", placeholder: "Location", value: form.location },
+                ] as const).map((field) => (
+                  <div key={field.name}>
+                    <input
+                      id={`consultation-${field.name}`}
+                      className={fieldClass}
+                      placeholder={field.placeholder}
+                      type={"type" in field ? field.type : "text"}
+                      min={"min" in field ? field.min : undefined}
+                      max={"max" in field ? field.max : undefined}
+                      value={field.value}
+                      onChange={updateField(field.name)}
+                      aria-invalid={!!fieldErrors[field.name]}
+                      aria-describedby={fieldErrors[field.name] ? `consultation-${field.name}-error` : undefined}
+                    />
+                    {fieldErrors[field.name] && <p id={`consultation-${field.name}-error`} className="mt-1 text-sm font-semibold text-red-700">{fieldErrors[field.name]}</p>}
+                  </div>
+                ))}
+                <div>
+                  <input id="consultation-phone" className={fieldClass} placeholder="10-digit Phone Number" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={updateField("phone")} aria-invalid={!!fieldErrors.phone} aria-describedby={fieldErrors.phone ? "consultation-phone-error" : undefined} />
+                  {fieldErrors.phone && <p id="consultation-phone-error" className="mt-1 text-sm font-semibold text-red-700">{fieldErrors.phone}</p>}
+                </div>
+                <div>
+                  <input id="consultation-email" className={fieldClass} placeholder="Email" type="email" autoComplete="email" value={form.email} onChange={updateField("email")} aria-invalid={!!fieldErrors.email} aria-describedby={fieldErrors.email ? "consultation-email-error" : undefined} />
+                  {fieldErrors.email && <p id="consultation-email-error" className="mt-1 text-sm font-semibold text-red-700">{fieldErrors.email}</p>}
+                </div>
                 <select className={`${fieldClass} md:col-span-2`} value={form.interest} onChange={updateField("interest")}>
                   {consultationInterestOptions.map((interest) => (
                     <option key={interest} value={interest}>
